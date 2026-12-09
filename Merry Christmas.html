@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Merry Christmas</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Noel">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#070d26">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23070d26'/%3E%3Ctext x='50' y='72' font-size='64' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --gold:#ffd86b; --card:rgba(20,30,64,.72); --ink:#f4f1ff; }
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; overflow:hidden; background:#070d26; font-family:'Quicksand',system-ui,sans-serif; color:var(--ink); }
+  canvas { position:fixed; inset:0; width:100%; height:100%; }
+
+  .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; transition:opacity .8s; }
+  .hidden { opacity:0; pointer-events:none; }
+
+  .panel { background:var(--card); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,.12); border-radius:22px; padding:28px 26px; }
+  #lock .panel { width:min(300px,86vw); text-align:center; }
+  h2 { color:var(--gold); font-size:1.5rem; margin-bottom:18px; }
+  .dots { display:flex; gap:14px; justify-content:center; margin-bottom:22px; }
+  .dots i { width:14px; height:14px; border-radius:50%; background:#3b4670; transition:background .2s; }
+  .dots i.on { background:#3ddc84; }
+  .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .pad button { height:52px; border:0; border-radius:14px; background:#27335c; color:var(--ink); font:700 1.2rem 'Quicksand',sans-serif; cursor:pointer; transition:background .15s, transform .1s; }
+  .pad button:hover { background:#38487f; }
+  .pad button:active { transform:scale(.94); }
+  .pad .x { color:#ff5a4d; }
+  .pad .zero { grid-column:2; }
+  .shake { animation:shake .4s; }
+  @keyframes shake { 20%,60% { transform:translateX(-9px); } 40%,80% { transform:translateX(9px); } }
+
+  #hint { position:fixed; left:0; right:0; bottom:7vh; text-align:center; font-weight:700; color:#16204a; opacity:0; transition:opacity 1s; pointer-events:none; }
+  #hint.show { opacity:1; }
+
+  #msg .panel { width:min(440px,88vw); min-height:230px; background:rgba(8,32,24,.88); border-color:rgba(255,216,107,.25); }
+  #msg h2 { text-align:center; }
+  #text { line-height:1.75; font-size:1.02rem; white-space:pre-wrap; }
+  #close { display:block; margin:18px auto 0; border:0; background:none; color:var(--gold); font:700 .9rem 'Quicksand',sans-serif; cursor:pointer; opacity:0; transition:opacity .6s; }
+  #close.show { opacity:1; }
+
+  #music { position:fixed; left:18px; bottom:16px; border:0; border-radius:999px; padding:10px 18px; background:rgba(255,255,255,.55); color:#16204a; font:700 .85rem 'Quicksand',sans-serif; cursor:pointer; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="lock" class="overlay">
+  <div class="panel" id="lockPanel">
+    <h2>Nhập pass nha</h2>
+    <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div>
+    <div class="pad" id="pad"></div>
+  </div>
+</div>
+
+<div id="hint">Chạm vào cây thông nhé 🎄</div>
+
+<div id="msg" class="overlay hidden">
+  <div class="panel">
+    <h2 id="title"></h2>
+    <p id="text"></p>
+    <button id="close">Đóng lại</button>
+  </div>
+</div>
+
+<button id="music">Play Music</button>
+<audio id="audio" src="music.mp3" loop></audio>
+
+<script>
+/* ===== SỬA Ở ĐÂY ===== */
+const CONFIG = {
+  password: "2512",
+  title: "Hello mấy đứa",
+  text: "Cảm ơn mấy bạn đã chịu đựng tui cả năm nay,\ntui biết tui cũng hơi nhiều chuyện.\n\nChúc cả hội ăn ngon, ngủ đủ, vui vẻ dài dài.\nMerry Christmas! 🎄"
+};
+/* ===================== */
+
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W, H, dpr;
+function resize(){
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+let state = 'lock';            // lock -> tree -> msg
+let treeAlpha = 0;
+const R = Math.random;
+
+/* tuyết */
+const flakes = Array.from({length:130}, () => ({x:R()*W, y:R()*H, r:R()*2+.6, v:R()*.7+.3, d:R()*6}));
+
+/* cây thông: các hạt nằm trong hình nón */
+const GREENS = ['#2ecc71','#1abc9c','#7dffb0','#27ae60'];
+const LIGHTS = ['#ff5d73','#ffd86b','#6bc5ff','#ff9be3'];
+const pts = Array.from({length:1600}, () => {
+  const lit = R() < .14;
+  return { h:R(), a:R()*Math.PI*2, k:.55 + .45*Math.sqrt(R()),
+           c:(lit?LIGHTS:GREENS)[Math.floor(R()*4)], lit, tw:R()*6 };
+});
+
+/* bướm */
+const flies = Array.from({length:5}, (_, i) => ({
+  x:W*(.15 + .18*i), y:H*(.25 + R()*.3), sp:.0006 + R()*.0006, p:R()*6, s:.9 + R()*.7,
+  c:['#9fd8ff','#c9b6ff','#ffe29a','#ffb6e6','#a6ffe0'][i]
+}));
+
+function drawTree(t){
+  const th = Math.min(H*.58, 520), rad = th*.36, base = H*.8, top = base - th, cx = W/2;
+  const rot = t*.0007;
+  ctx.globalAlpha = treeAlpha;
+  for (const p of pts){
+    const ang = p.a + rot, z = Math.sin(ang);
+    const r = p.h * rad * p.k;
+    const x = cx + Math.cos(ang)*r, y = top + p.h*th + z*r*.16;
+    const depth = .6 + .4*(z+1)/2;
+    const tw = p.lit ? .5 + .5*Math.sin(t*.004 + p.tw) : 1;
+    ctx.globalAlpha = treeAlpha * depth * (p.lit ? tw : .85);
+    ctx.fillStyle = p.c;
+    ctx.beginPath(); ctx.arc(x, y, (p.lit?2.2:1.3)*depth, 0, 7); ctx.fill();
+  }
+  // ngôi sao
+  const g = ctx.createRadialGradient(cx, top, 0, cx, top, 26);
+  g.addColorStop(0, 'rgba(255,240,170,1)'); g.addColorStop(1, 'rgba(255,216,107,0)');
+  ctx.globalAlpha = treeAlpha * (.8 + .2*Math.sin(t*.005));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, top, 26, 0, 7); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawFly(b, t){
+  const x = b.x + Math.sin(t*b.sp + b.p)*70, y = b.y + Math.cos(t*b.sp*1.3 + b.p)*40;
+  const f = .25 + .75*Math.abs(Math.sin(t*.008 + b.p));
+  ctx.save(); ctx.translate(x, y); ctx.scale(b.s, b.s);
+  ctx.globalAlpha = treeAlpha; ctx.strokeStyle = b.c; ctx.shadowColor = b.c; ctx.shadowBlur = 10;
+  ctx.lineWidth = 2; ctx.setLineDash([1.5, 3.5]);
+  for (const s of [-1, 1]){
+    ctx.beginPath(); ctx.ellipse(s*13*f, -8, 13*f, 16, s*.5, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(s*9*f, 11, 8*f, 11, -s*.4, 0, 7); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawGround(){
+  const y0 = H*.85;
+  const g = ctx.createLinearGradient(0, y0-30, 0, H);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#c9d6f5');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 20) ctx.lineTo(x, y0 + Math.sin(x*.008)*14 + Math.sin(x*.021)*6);
+  ctx.lineTo(W, H); ctx.fill();
+}
+
+function frame(t){
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a1233'); bg.addColorStop(1, '#101c4a');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = '#fff';
+  for (const f of flakes){
+    f.y += f.v; f.x += Math.sin(t*.001 + f.d)*.3;
+    if (f.y > H) { f.y = -5; f.x = R()*W; }
+    ctx.globalAlpha = .75; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  if (state !== 'lock'){
+    treeAlpha = Math.min(1, treeAlpha + .012);
+    drawTree(t); flies.forEach(b => drawFly(b, t));
+  }
+  drawGround();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* bàn phím nhập pass */
+const pad = document.getElementById('pad'), dots = [...document.querySelectorAll('#dots i')];
+let input = '';
+['1','2','3','4','5','6','7','8','9','','0','✕'].forEach(k => {
+  if (!k) { pad.appendChild(document.createElement('span')); return; }
+  const b = document.createElement('button');
+  b.textContent = k;
+  if (k === '✕') b.className = 'x';
+  if (k === '0') b.className = 'zero';
+  b.onclick = () => press(k);
+  pad.appendChild(b);
+});
+function paint(){ dots.forEach((d, i) => d.classList.toggle('on', i < input.length)); }
+function press(k){
+  if (k === '✕') input = '';
+  else if (input.length < 4) input += k;
+  paint();
+  if (input.length === 4){
+    if (input === CONFIG.password){
+      setTimeout(() => {
+        document.getElementById('lock').classList.add('hidden');
+        state = 'tree';
+        setTimeout(() => document.getElementById('hint').classList.add('show'), 1500);
+      }, 250);
+    } else {
+      const p = document.getElementById('lockPanel');
+      p.classList.add('shake'); setTimeout(() => p.classList.remove('shake'), 400);
+      input = ''; setTimeout(paint, 300);
+    }
+  }
+}
+
+/* chạm cây -> hiện lời chúc */
+let typer;
+cv.addEventListener('click', () => {
+  if (state !== 'tree') return;
+  state = 'msg';
+  document.getElementById('hint').classList.remove('show');
+  document.getElementById('title').textContent = CONFIG.title;
+  const out = document.getElementById('text'), closeBtn = document.getElementById('close');
+  out.textContent = ''; closeBtn.classList.remove('show');
+  document.getElementById('msg').classList.remove('hidden');
+  let i = 0;
+  typer = setInterval(() => {
+    out.textContent += CONFIG.text[i++];
+    if (i >= CONFIG.text.length){ clearInterval(typer); closeBtn.classList.add('show'); }
+  }, 55);
+});
+document.getElementById('close').onclick = () => {
+  clearInterval(typer);
+  document.getElementById('msg').classList.add('hidden');
+  state = 'tree';
+  document.getElementById('hint').classList.add('show');
+};
+
+/* nhạc: đặt file music.mp3 cùng thư mục */
+const au = document.getElementById('audio'), mb = document.getElementById('music');
+mb.onclick = () => {
+  if (au.paused) au.play().then(() => mb.textContent = 'Pause Music').catch(() => {});
+  else { au.pause(); mb.textContent = 'Play Music'; }
+};
+</script>
+</body>
+</html>
